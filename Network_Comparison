@@ -1,0 +1,87 @@
+import os
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+#!pip install seaborn
+import seaborn as sn
+import torch
+#!pip install torchvision
+import torchvision
+from PIL import Image
+#%pip install scikit-learn
+from sklearn.metrics import classification_report, confusion_matrix
+from sklearn.model_selection import train_test_split
+from torch import nn
+from torch.utils.data import DataLoader, Dataset
+#%pip install "numpy<2"
+from Classifier_Network import MLP_2_256, GalaxyCNN, galaxies_Conv, galaxies_MLP, test
+#from tqdm import tqdm
+
+def main():
+    # Set the Device
+    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    print(device)
+    # ----- LOADING TRAINED NETWORKS ----- #
+
+    # Location of the saved networks
+    network_path = "Classifier_Network/Trained_Networks"
+    MLP_path = os.path.join(network_path, "Spiral_MLP.pth")
+    CNN_path = os.path.join(network_path, "Sprial_CNN.pth")
+
+    # Loading the network dicts
+    MLP_params = torch.load(MLP_path)
+    CNN_params = torch.load(CNN_path)
+
+    # Creating shell networks to fill
+    MLP = MLP_2_256(424*424, 2).to(device)
+    MLP.load_state_dict(MLP_params)
+
+    CNN = GalaxyCNN(2).to(device)
+    CNN.load_state_dict(CNN_params)
+
+
+    # ----- LOADING DATA ----- #
+
+    # Data paths and loading data frame
+    test_csv_path = "GZ2/gz2_test_catalog.parquet"
+    image_path = "/home/sean-feely/Desktop/GZ2/images"
+    test_df = pd.read_parquet(test_csv_path)
+
+    # Creating the MLP dataset and data loader for testing
+    MLP_dataset = galaxies_MLP(test_df, image_path)
+
+    MLP_loader = DataLoader(
+        MLP_dataset,
+        batch_size=32,
+        shuffle=False,
+        num_workers=4,
+        pin_memory=True,
+        persistent_workers=True
+    )
+
+    # Creating the CNN dataset and data loader for testing
+    CNN_dataset = galaxies_Conv(test_df, image_path)
+
+    CNN_loader = DataLoader(
+        CNN_dataset,
+        batch_size=32,
+        shuffle=False,
+        num_workers=4,
+        pin_memory=True,
+        persistent_workers=True
+    )
+
+    # Setting up the Loss Function
+    class_weights = torch.tensor([0.781, 0.219]).to(device)  # Adjust weights as needed
+    f_loss = torch.nn.CrossEntropyLoss(weight=class_weights)
+
+    # Finding the loss and accuracy for the MLP and CNN for the test data
+    mlp_loss, mlp_acc = test(MLP, MLP_loader, f_loss, device)
+    cnn_loss, cnn_acc = test(CNN, CNN_loader, f_loss, device)
+
+    print(f"MLP Accuracy = {mlp_acc} \t CNN Accuracy = {cnn_acc} \t Ratio = {cnn_acc/mlp_acc}")
+    print(f"MLP Accuracy = {mlp_loss} \t CNN Accuracy = {cnn_loss} \t Ratio = {cnn_loss/mlp_loss}")
+
+if __name__ == "__main__":
+    main()
